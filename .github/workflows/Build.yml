@@ -1,0 +1,66 @@
+name: Build Nura v25.12 Samsung Tab S 10.5 (chagallwifi)
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install required packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git openssl android-sdk-libsparse-utils wget file python3 zip
+
+      - name: Clone official Nura pmbootstrap
+        run: |
+          G_URL=$(echo "aHR0cHM6Ly9naXRsYWIubnVyYS5lY28vbnVyYQ==" | base64 -d)
+          mkdir -p ~/.local/bin
+          git clone --depth=1 "${G_URL}/pmbootstrap.git" ~/pmbootstrap
+          ln -sf ~/pmbootstrap/pmbootstrap.py ~/.local/bin/pmbootstrap
+          ~/.local/bin/pmbootstrap --version
+
+      - name: Official pmbootstrap init & config (v25.12)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          yes "" | pmbootstrap init
+          git -C ~/.local/var/pmbootstrap/cache_git/pmaports fetch --depth=1 origin v25.12
+          git -C ~/.local/var/pmbootstrap/cache_git/pmaports checkout v25.12
+          pmbootstrap config device samsung-chagallwifi
+          pmbootstrap config kernel mainline
+          pmbootstrap config ui phosh
+          pmbootstrap config service_manager default
+          pmbootstrap config timezone Europe/Istanbul
+          pmbootstrap config hostname chagallwifi
+          pmbootstrap config user user
+          pmbootstrap config jobs 4
+
+      - name: Build rootfs & boot image
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          pmbootstrap -y install --no-fde --password 147147
+          pmbootstrap export
+
+      - name: Package for Odin (.tar.md5)
+        run: |
+          mkdir -p out final_upload
+          cp -Lv /tmp/postmarketOS-export/boot.img final_upload/boot.img
+          cd out
+
+          if file -L /tmp/postmarketOS-export/samsung-chagallwifi.img | grep -qi "Android sparse image"; then
+            simg2img /tmp/postmarketOS-export/samsung-chagallwifi.img ../final_upload/system.img
+          else
+            cp -Lv /tmp/postmarketOS-export/samsung-chagallwifi.img ../final_upload/system.img
+          fi
+
+          cd ../final_upload
+          tar -H ustar -c boot.img system.img > nura-v25.12-chagallwifi.tar
+          md5sum -t nura-v25.12-chagallwifi.tar >> nura-v25.12-chagallwifi.tar
+          mv nura-v25.12-chagallwifi.tar nura-v25.12-chagallwifi.tar.md5
+          ls -lh
+
+      - name: Upload ready-to-flash Odin files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nura-v25.12-TabS-10.5-Odin-Package
+          path: final_upload/*
+          
